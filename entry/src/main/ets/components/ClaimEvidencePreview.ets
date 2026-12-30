@@ -21,28 +21,38 @@ export struct ClaimEvidencePreview {
 
   removeFromCache(): void {
     if (!this.cachePath) { return; }
-    try { fileIo.unlinkSync(this.cachePath); } catch (_) {}
+    this.removeFile(this.cachePath);
     this.cachePath = '';
+  }
+
+  async removeFile(path: string): Promise<void> {
+    try { await fileIo.unlink(path); } catch (_) {}
   }
 
   async load(): Promise<void> {
     this.failed = false;
     this.previewUri = '';
     this.removeFromCache();
+    let path: string = '';
     try {
-      const bytes = await Api.claimEvidence(this.claimId);
+      const bytes: ArrayBuffer = await Api.claimEvidence(this.claimId);
       if (!this.active) { return; }
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
       const suffix = this.mediaType === 'video' ? '.mp4' : '.jpg';
-      this.cachePath = context.cacheDir + '/claim-evidence-' + this.claimId + '-' + Date.now() + suffix;
-      const file = fileIo.openSync(this.cachePath, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+      path = context.cacheDir + '/claim-evidence-' + this.claimId + '-' + Date.now() + suffix;
+      const file: fileIo.File = await fileIo.open(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
       try {
-        if (fileIo.writeSync(file.fd, bytes) !== bytes.byteLength) { throw new Error('核对附件读取不完整'); }
-      } finally { fileIo.closeSync(file); }
-      this.previewUri = fileUri.getUriFromPath(this.cachePath);
+        if (!this.active) { return; }
+        if (await fileIo.write(file.fd, bytes) !== bytes.byteLength) { throw new Error('核对附件读取不完整'); }
+      } finally { await fileIo.close(file); }
+      if (!this.active) { return; }
+      this.previewUri = fileUri.getUriFromPath(path);
+      this.cachePath = path;
+      path = '';
     } catch (error) {
-      this.removeFromCache();
       if (this.active) { this.failed = true; }
+    } finally {
+      if (path) { await this.removeFile(path); }
     }
   }
 
